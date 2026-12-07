@@ -76,6 +76,42 @@ test('aborts slow responses at the timeout', async () => {
   }
 });
 
+test('ignores disallow rules aimed at other bots', async () => {
+  const restore = stubFetch(async (url) => {
+    if (String(url).endsWith('/robots.txt')) {
+      return new Response(
+        'User-agent: Googlebot\nDisallow: /private\n\nUser-agent: *\nDisallow: /other\n',
+        { status: 200 }
+      );
+    }
+    return new Response('page', { status: 200, headers: { 'content-type': 'text/html' } });
+  });
+  try {
+    const { fetchUrl } = createFetcher({ politenessMs: 0, assertPublic: noGuard });
+    const otherBot = await fetchUrl('https://example.com/private/x', { method: 'GET', checkRobots: true });
+    assert.equal(otherBot.status, 200);
+    const blocked = await fetchUrl('https://example.com/other/x', { method: 'GET', checkRobots: true });
+    assert.equal(blocked.error, 'robots');
+  } finally {
+    restore();
+  }
+});
+
+test('honors a disallow group naming this crawler', async () => {
+  const restore = stubFetch(async (url) => {
+    if (String(url).endsWith('/robots.txt')) {
+      return new Response('User-agent: LinkRotKiller\nDisallow: /mine\n', { status: 200 });
+    }
+    return new Response('page', { status: 200, headers: { 'content-type': 'text/html' } });
+  });
+  try {
+    const { fetchUrl } = createFetcher({ politenessMs: 0, assertPublic: noGuard });
+    const blocked = await fetchUrl('https://example.com/mine/x', { method: 'GET', checkRobots: true });
+    assert.equal(blocked.error, 'robots');
+  } finally {
+    restore();
+  }
+});
 test('honors robots.txt disallow for page crawls', async () => {
   const restore = stubFetch(async (url) => {
     if (String(url).endsWith('/robots.txt')) {
