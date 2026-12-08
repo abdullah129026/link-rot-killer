@@ -71,7 +71,7 @@ export async function GET(req, { params }) {
     })),
     findings: drilled,
     before,
-    is_owner: isOwner(req, scan),
+    is_owner: await isOwner(req, scan),
     started_at: scan.started_at,
     finished_at: scan.finished_at,
   });
