@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 - 2026-12-09
+
+- Fix: re-scan bypassed the daily scan quota. `POST /api/scans` caps anonymous scans at 3 per IP per day and signed-in scans at 20 a day, but the re-scan route created a new scan with no quota check and stored `ip: null`, so re-scans never counted either. The quota check now lives in one shared helper (`checkScanQuota` in `lib/scan.js`) used by both routes, and anonymous re-scans record the client IP. Two new tests cover the shared helper at and under both caps.
+
 ## 0.1.2 - 2026-12-08
 
 - Fix: the scan API returned `is_owner` as `{}` for everyone. `isOwner` is async and the route never awaited it, so the Promise serialized to an empty object (truthy in JS). The field is now a real boolean. Owner-only mutations were never affected, they await the check.

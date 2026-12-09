@@ -6,6 +6,7 @@ import {
   clientIp,
   startOfUtcDay,
   overQuota,
+  checkScanQuota,
   ownsScan,
   originOk,
   claimCookieName,
@@ -45,6 +46,33 @@ test('overQuota enforces the daily cap', () => {
   assert.equal(overQuota(2, 3), false);
   assert.equal(overQuota(3, 3), true);
   assert.equal(overQuota(19, 20), false);
+});
+
+test('checkScanQuota shares the daily cap between create and re-scan', async () => {
+  const under = { countSigned: async () => 19, countAnon: async () => 2 };
+  assert.equal(await checkScanQuota(under, { userId: 'u1', ip: '203.0.113.7' }), null);
+  assert.equal(await checkScanQuota(under, { userId: null, ip: '203.0.113.7' }), null);
+  const over = { countSigned: async () => 20, countAnon: async () => 3 };
+  const signed = await checkScanQuota(over, { userId: 'u1', ip: '203.0.113.7' });
+  assert.equal(signed.limit, 20);
+  assert.equal(signed.error, 'Daily scan limit reached');
+  assert.ok(Date.parse(signed.resets_at) > Date.now());
+  const anon = await checkScanQuota(over, { userId: null, ip: '203.0.113.7' });
+  assert.equal(anon.limit, 3);
+  assert.ok(anon.error.includes('3 free scans'));
+});
+
+test('checkScanQuota counts since the start of the UTC day', async () => {
+  let seenSince = null;
+  const counters = {
+    countSigned: async (_id, since) => {
+      seenSince = since;
+      return 0;
+    },
+    countAnon: async () => 0,
+  };
+  await checkScanQuota(counters, { userId: 'u1', ip: '203.0.113.7' });
+  assert.equal(seenSince.toISOString(), startOfUtcDay().toISOString());
 });
 
 test('ownsScan: claim token cookie or owner user, never neither', () => {

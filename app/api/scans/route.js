@@ -3,12 +3,9 @@ import {
   validateSeedUrl,
   SeedUrlError,
   clientIp,
-  startOfUtcDay,
-  overQuota,
+  checkScanQuota,
   createScanRecord,
   claimCookieName,
-  ANON_DAILY_LIMIT,
-  SIGNED_DAILY_LIMIT,
 } from '@/lib/scan.js';
 import { json, noDb, sessionUserId } from './_shared.js';
 
@@ -34,26 +31,14 @@ export async function POST(req) {
   }
 
   const userId = await sessionUserId();
-  const since = startOfUtcDay();
-  if (userId) {
-    const n = await countSignedScansSince(db, userId, since);
-    if (overQuota(n, SIGNED_DAILY_LIMIT)) {
-      return json({ error: 'Daily scan limit reached', limit: SIGNED_DAILY_LIMIT, resets_at: nextMidnightUtc() }, 429);
-    }
-  } else {
-    const ip = clientIp(req.headers);
-    const n = await countAnonScansSince(db, ip, since);
-    if (overQuota(n, ANON_DAILY_LIMIT)) {
-      return json(
-        {
-          error: 'You have used today\u2019s 3 free scans. Sign in for 20 a day.',
-          limit: ANON_DAILY_LIMIT,
-          resets_at: nextMidnightUtc(),
-        },
-        429
-      );
-    }
-  }
+  const blocked = await checkScanQuota(
+    {
+      countSigned: (id, since) => countSignedScansSince(db, id, since),
+      countAnon: (ip, since) => countAnonScansSince(db, ip, since),
+    },
+    { userId, ip: clientIp(req.headers) }
+  );
+  if (blocked) return json(blocked, 429);
 
   const { scanId, claimToken } = await createScanRecord(
     db,
@@ -69,10 +54,4 @@ export async function POST(req) {
     secure: process.env.NODE_ENV === 'production',
   });
   return res;
-}
-
-function nextMidnightUtc() {
-  const d = startOfUtcDay();
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString();
 }
