@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 - 2026-12-12
+
+- Fix fetch timeout cancelled before the body was read: the abort timer was cleared as soon as response headers landed, so a page that sent headers then stalled its body hung the crawl tick past its budget (and the same page re-hung every reclaim until the lease expired). The timer now stays live until the body is consumed, in both the page fetch and the robots.txt fetch, and a stalled body reports `timeout`. One new test covers the slow-body case; the existing slow-response test only stalled before headers.
+
 ## 0.1.4 - 2026-12-10
 
 - Fix: a failed scan lost its progress stats. `setScanFailed` replaced the whole `stats` object with just the error, so a scan that had crawled pages and found broken links showed 0 pages, 0 broken, and no notices. The error is now merged into the existing stats. Three new tests cover the merge, the empty-stats case, and error truncation.

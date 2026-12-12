@@ -76,6 +76,37 @@ test('aborts slow responses at the timeout', async () => {
   }
 });
 
+test('aborts a stalled body at the timeout, not just slow headers', async () => {
+  // Headers land immediately, then the body stalls forever. The timeout
+  // timer used to be cleared when fetch() resolved, so this hung the tick.
+  const restore = stubFetch(
+    (url, { signal }) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('<html>'));
+            signal.addEventListener('abort', () => {
+              const e = new Error('aborted');
+              e.name = 'AbortError';
+              c.error(e);
+            });
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/html' } }
+      )
+  );
+  try {
+    const { fetchUrl } = createFetcher({ timeoutMs: 100, politenessMs: 0, assertPublic: noGuard });
+    const r = await Promise.race([
+      fetchUrl('https://example.com/slow-body', { method: 'GET' }),
+      new Promise((res) => setTimeout(() => res({ error: 'still-pending' }), 2000)),
+    ]);
+    assert.equal(r.error, 'timeout');
+  } finally {
+    restore();
+  }
+});
+
 test('ignores disallow rules aimed at other bots', async () => {
   const restore = stubFetch(async (url) => {
     if (String(url).endsWith('/robots.txt')) {
