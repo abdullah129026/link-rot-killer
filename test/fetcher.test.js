@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFetcher, sameSite, DEFAULT_POLITENESS_MS } from '../lib/crawl/fetch.js';
+import { SsrfError } from '../lib/crawl/ssrf.js';
 
 // The SSRF guard does real DNS, so tests inject a no-op guard and stub
 // globalThis.fetch. Each test restores the real fetch afterwards.
@@ -156,6 +157,56 @@ test('honors robots.txt disallow for page crawls', async () => {
     assert.equal(blocked.error, 'robots');
     const allowed = await fetchUrl('https://example.com/public/x', { method: 'GET', checkRobots: true });
     assert.equal(allowed.status, 200);
+  } finally {
+    restore();
+  }
+});
+
+test('robots.txt redirects re-run the SSRF guard per hop', async () => {
+  const fetched = [];
+  const restore = stubFetch(async (url, opts = {}) => {
+    fetched.push(String(url));
+    if (String(url) === 'https://example.com/robots.txt') {
+      const loc = 'http://127.0.0.1:2379/internal';
+      // Emulate undici: redirect 'follow' chases the hop internally.
+      if (opts.redirect === 'follow') return globalThis.fetch(loc, { redirect: 'follow' });
+      return new Response(null, { status: 302, headers: { location: loc } });
+    }
+    if (String(url).startsWith('http://127.0.0.1')) {
+      return new Response('User-agent: *\nDisallow: /pwned\n', { status: 200 });
+    }
+    return new Response('page', { status: 200, headers: { 'content-type': 'text/html' } });
+  });
+  try {
+    const guard = async (u) => {
+      if (new URL(u).hostname === '127.0.0.1') throw new SsrfError('private');
+    };
+    const { fetchUrl } = createFetcher({ politenessMs: 0, assertPublic: guard });
+    const r = await fetchUrl('https://example.com/pwned', { method: 'GET', checkRobots: true });
+    assert.ok(!fetched.some((u) => u.includes('127.0.0.1')), 'private URL was fetched: ' + fetched);
+    // Robots unreadable fails open, as before.
+    assert.equal(r.status, 200);
+  } finally {
+    restore();
+  }
+});
+
+test('robots.txt public redirect still yields its rules', async () => {
+  const restore = stubFetch(async (url, opts = {}) => {
+    if (String(url) === 'https://example.com/robots.txt') {
+      const loc = 'https://www.example.com/robots.txt';
+      if (opts.redirect === 'follow') return globalThis.fetch(loc, { redirect: 'follow' });
+      return new Response(null, { status: 302, headers: { location: loc } });
+    }
+    if (String(url) === 'https://www.example.com/robots.txt') {
+      return new Response('User-agent: *\nDisallow: /private\n', { status: 200 });
+    }
+    return new Response('page', { status: 200, headers: { 'content-type': 'text/html' } });
+  });
+  try {
+    const { fetchUrl } = createFetcher({ politenessMs: 0, assertPublic: noGuard });
+    const blocked = await fetchUrl('https://example.com/private/x', { method: 'GET', checkRobots: true });
+    assert.equal(blocked.error, 'robots');
   } finally {
     restore();
   }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 - 2026-12-13
+
+- Fix SSRF guard bypass in the robots.txt fetch: it checked only the initial host, then fetched with `redirect: 'follow'`, so a site could bounce the crawler's robots request to a private or link-local address with no per-hop check. Robots now goes through the same `fetchUrl` as pages (manual redirects, guard re-run per hop), so a private redirect is refused before the request is made and legitimate public redirects (apex to www) still yield their rules. Two new tests cover the private bounce and the public redirect.
+
 ## 0.1.5 - 2026-12-12
 
 - Fix fetch timeout cancelled before the body was read: the abort timer was cleared as soon as response headers landed, so a page that sent headers then stalled its body hung the crawl tick past its budget (and the same page re-hung every reclaim until the lease expired). The timer now stays live until the body is consumed, in both the page fetch and the robots.txt fetch, and a stalled body reports `timeout`. One new test covers the slow-body case; the existing slow-response test only stalled before headers.
