@@ -58,3 +58,18 @@ test('caps total locs at 10000', async () => {
   const r = await fetchSitemapSeed('https://example.com/sitemap.xml', { fetchPage });
   assert.equal(r.urls.length, MAX_LOCS);
 });
+
+test('decodes XML entities and CDATA in locs', () => {
+  const xml = `<urlset>
+    <url><loc>https://example.com/p?a=1&amp;b=2</loc></url>
+    <url><loc><![CDATA[https://example.com/q?x=1&y=2]]></loc></url>
+    <url><loc>https://example.com/r?a=1&amp;lt;</loc></url>
+  </urlset>`;
+  const p = parseSitemapBody(xml);
+  assert.equal(p.kind, 'urlset');
+  assert.deepEqual(p.locs, [
+    'https://example.com/p?a=1&b=2',
+    'https://example.com/q?x=1&y=2',
+    'https://example.com/r?a=1&lt;',
+  ]);
+});
