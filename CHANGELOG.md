@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 - 2026-12-15
+
+- Fix open redirect in the login target guard: it blocked `//evil.example` but not `/\evil.example`, and URL parsing treats backslash as `/` (and strips tab/CR/LF), so `/\evil.example`, `/\/evil.example` and tab/newline variants all resolved off-site. The auth callback redirects to this value even without a sign-in code, so it was an unauthenticated open redirect off the trusted domain. Targets containing backslash, tab, CR or LF now fall back to `/`. Assertions added to the existing guard test; they fail on the old code.
+
 ## 0.1.7 - 2026-12-14
 
 - Fix sitemap URLs with query strings being crawled mangled: `parseSitemapBody` never decoded XML entities, so a loc written the only valid XML way, `?a=1&amp;b=2`, was fetched as `?a=1&amp%3Bb=2`, checking the wrong page and never deduping against the same page found in HTML links. CDATA-wrapped locs were dropped entirely. Locs now decode the five predefined XML entities in a single pass (so `&amp;lt;` stays `&lt;`) and accept CDATA. One new test covers both plus the double-decode guard; it fails on the old code.

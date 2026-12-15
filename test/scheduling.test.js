@@ -29,6 +29,12 @@ test('loginRedirectTarget allows only same-origin paths', () => {
   assert.equal(loginRedirectTarget('/s/abc'), '/s/abc');
   assert.equal(loginRedirectTarget('https://evil.example/'), '/');
   assert.equal(loginRedirectTarget('//evil.example/'), '/');
+  // Backslash and tab/newline are normalized to '/' by URL parsing, so
+  // these resolve off-site too and must fall back.
+  assert.equal(loginRedirectTarget('/\\evil.example/'), '/');
+  assert.equal(loginRedirectTarget('/\\/evil.example/'), '/');
+  assert.equal(loginRedirectTarget('/\t/evil.example/'), '/');
+  assert.equal(loginRedirectTarget('/\n/evil.example/'), '/');
   assert.equal(loginRedirectTarget(''), '/');
   assert.equal(loginRedirectTarget(null), '/');
 });
