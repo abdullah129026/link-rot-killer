@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9 - 2026-12-18
+
+- Fix silent truncation at the PostgREST 1000-row response cap. A scan can hold 3000 targets and as many findings, but every unbounded read in `lib/db.js` returned only the first 1000 rows: findings past 1000 vanished from the scan page, CSV, PDF and GitHub issue, the health score was computed over a subset, triage carryover lost ignored findings, bulk triage of a group over 1000 failed as unknown ids, a page linking to more than 1000 targets lost their source edges, and `countTargets` counting returned rows capped the total at 1000 so the 3000-target ceiling never engaged. Unbounded reads now page with `range()` under a stable order, `.in()` lists are chunked, and target counts use exact head counts. Six new tests run against a stub that enforces the cap; all fail on the old code.
+
 ## 0.1.8 - 2026-12-15
 
 - Fix open redirect in the login target guard: it blocked `//evil.example` but not `/\evil.example`, and URL parsing treats backslash as `/` (and strips tab/CR/LF), so `/\evil.example`, `/\/evil.example` and tab/newline variants all resolved off-site. The auth callback redirects to this value even without a sign-in code, so it was an unauthenticated open redirect off the trusted domain. Targets containing backslash, tab, CR or LF now fall back to `/`. Assertions added to the existing guard test; they fail on the old code.
