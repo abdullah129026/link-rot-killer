@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10 - 2026-12-22
+
+- Fix SSRF guard letting non-global addresses through: it refused only the classic private ranges, so a host whose DNS answers with a CGNAT address (100.64.0.0/10, where cloud metadata lives at 100.100.100.200), a hex-form ipv4-mapped ipv6 (::ffff:7f00:1 is 127.0.0.1, ::ffff:a9fe:a9fe is the 169.254.169.254 metadata address), or a NAT64, 6to4 or Teredo wrapper around a private ipv4 was fetched like any public site. Addresses are now parsed to numbers and checked against the IANA special-purpose ranges, wrappers judged by the ipv4 they embed (the same wrappers around a public ipv4 stay allowed). IPv6 literal URLs also work now: the brackets URL keeps on the hostname were passed to dns.lookup, so every ipv6 literal failed as a DNS error instead of being checked. Four new tests; all fail on the old code.
+
 ## 0.1.9 - 2026-12-18
 
 - Fix silent truncation at the PostgREST 1000-row response cap. A scan can hold 3000 targets and as many findings, but every unbounded read in `lib/db.js` returned only the first 1000 rows: findings past 1000 vanished from the scan page, CSV, PDF and GitHub issue, the health score was computed over a subset, triage carryover lost ignored findings, bulk triage of a group over 1000 failed as unknown ids, a page linking to more than 1000 targets lost their source edges, and `countTargets` counting returned rows capped the total at 1000 so the 3000-target ceiling never engaged. Unbounded reads now page with `range()` under a stable order, `.in()` lists are chunked, and target counts use exact head counts. Six new tests run against a stub that enforces the cap; all fail on the old code.
