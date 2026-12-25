@@ -161,3 +161,19 @@ test('youtube: oembed 200 is live, 400 is dead_embed, 500 is unverifiable', asyn
   const err = await checkTarget({ url: 'https://www.youtube.com/embed/dQw4w9WgXcQ' }, { oembedFetch: async () => ({ status: 500 }) });
   assert.equal(err.verdict, 'unverifiable');
 });
+
+test('youtube: the default oembed fetch carries an abort timeout', async () => {
+  const realFetch = globalThis.fetch;
+  let opts;
+  globalThis.fetch = async (url, o) => {
+    opts = o;
+    return { status: 200 };
+  };
+  try {
+    const r = await checkTarget({ url: 'https://www.youtube.com/embed/dQw4w9WgXcQ' });
+    assert.equal(r.verdict, 'ok');
+    assert.ok(opts.signal instanceof AbortSignal);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -361,3 +361,24 @@ test('targets the tick budget never reaches go back to pending', async () => {
   assert.ok(db.targets.every((t) => t.status === 'pending' && t.claimed_at === null));
 });
 
+
+test('checks share one politeness fetcher and the throttle ledger is read', async () => {
+  const { db, store } = fakeStore();
+  seedDb(db, { status: 'crawling', seed_url: 'https://example.com/' });
+  for (let i = 0; i < 2; i++) {
+    db.targets.push({
+      id: 't' + i, scan_id: 's1', url: 'https://other.com/' + i, normalized_url: 'https://other.com/' + i,
+      kind: 'link', depth: 1, host: 'other.com', status: 'pending', claimed_at: null, not_before: null,
+    });
+  }
+  const seen = [];
+  const check = async ({ url }, opts) => {
+    seen.push(opts && opts.fetchPage);
+    return { verdict: 'ok', statusCode: 200 };
+  };
+  await runTick({ db, store, check, budgetMs: 60000 }, 's1');
+  assert.equal(seen.length, 2);
+  assert.equal(typeof seen[0], 'function');
+  assert.equal(seen[0], seen[1]);
+  assert.deepEqual(db.throttleReads, ['other.com']);
+});
