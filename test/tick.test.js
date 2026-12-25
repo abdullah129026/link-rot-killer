@@ -119,6 +119,18 @@ function fakeStore() {
       Object.assign(d.scans.get(scanId), { status: 'done', health_score: health });
     },
     async touchThrottle() {},
+    async releaseTargets(d, ids) {
+      for (const t of d.targets) {
+        if (ids.includes(t.id) && t.status === 'in_progress') {
+          t.status = 'pending';
+          t.claimed_at = null;
+        }
+      }
+    },
+    async getThrottleLedger(d, hosts) {
+      d.throttleReads = hosts;
+      return new Map(hosts.map((h) => [h, Date.now()]));
+    },
   };
   return { db, store };
 }
@@ -295,3 +307,57 @@ test('triage carryover: ignored findings from the previous scan stay ignored', a
   assert.ok(f, 'the reappearing finding was written');
   assert.equal(f.state, 'ignored');
 });
+
+test('max_pages caps pages queued from one link-heavy page', async () => {
+  const { db, store } = fakeStore();
+  seedDb(db, { status: 'crawling', seed_url: 'https://example.com/', max_pages: 3 });
+  db.targets.push({
+    id: 't0', scan_id: 's1', url: 'https://example.com/', normalized_url: 'https://example.com/',
+    kind: 'page', depth: 0, host: 'example.com', status: 'pending', claimed_at: null, not_before: null,
+  });
+  const links = Array.from({ length: 10 }, (_, i) => `<a href="/p${i}">p${i}</a>`).join('');
+  const fetchPage = async () => ({
+    status: 200, headers: htmlHeaders(), body: links, finalUrl: 'https://example.com/', error: null,
+  });
+  const check = async () => ({ verdict: 'ok', statusCode: 200 });
+  await runTick({ db, store, fetchPage, check, budgetMs: 60000 }, 's1');
+  assert.equal(db.targets.filter((t) => t.kind === 'page').length, 3);
+  assert.ok(db.scans.get('s1').stats.notices.includes('cap_reached'));
+});
+
+test('max_pages holds when two host groups discover pages in parallel', async () => {
+  const { db, store } = fakeStore();
+  seedDb(db, { status: 'crawling', seed_url: 'https://example.com/', max_pages: 5 });
+  for (const host of ['example.com', 'www.example.com']) {
+    db.targets.push({
+      id: 't-' + host, scan_id: 's1', url: 'https://' + host + '/', normalized_url: 'https://' + host + '/',
+      kind: 'page', depth: 0, host, status: 'pending', claimed_at: null, not_before: null,
+    });
+  }
+  const fetchPage = async (url) => {
+    const host = new URL(url).hostname;
+    const links = Array.from({ length: 10 }, (_, i) => `<a href="https://${host}/p${i}">p${i}</a>`).join('');
+    return { status: 200, headers: htmlHeaders(), body: links, finalUrl: url, error: null };
+  };
+  const check = async () => ({ verdict: 'ok', statusCode: 200 });
+  await runTick({ db, store, fetchPage, check, budgetMs: 60000 }, 's1');
+  assert.ok(db.targets.filter((t) => t.kind === 'page').length <= 5);
+});
+
+test('targets the tick budget never reaches go back to pending', async () => {
+  const { db, store } = fakeStore();
+  seedDb(db, { status: 'crawling', seed_url: 'https://example.com/' });
+  for (let i = 0; i < 3; i++) {
+    db.targets.push({
+      id: 't' + i, scan_id: 's1', url: 'https://other.com/' + i, normalized_url: 'https://other.com/' + i,
+      kind: 'link', depth: 1, host: 'other.com', status: 'pending', claimed_at: null, not_before: null,
+    });
+  }
+  let calls = 0;
+  const now = () => (calls++ === 0 ? 0 : 10000);
+  const check = async () => ({ verdict: 'ok', statusCode: 200 });
+  const r = await runTick({ db, store, check, now, budgetMs: 7000 }, 's1');
+  assert.equal(r.done, false);
+  assert.ok(db.targets.every((t) => t.status === 'pending' && t.claimed_at === null));
+});
+
